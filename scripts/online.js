@@ -25,12 +25,22 @@ let stopping = false;
 let writeQueue = Promise.resolve();
 
 function publish(data) {
-  writeQueue = writeQueue.then(async () => {
+  // A Windows file lock must not leave all later heartbeats chained to a rejection.
+  const pending = writeQueue.then(async () => {
     const temporary = `${stateFile}.tmp`;
     await fsp.writeFile(temporary, JSON.stringify(data), 'utf8');
-    await fsp.rename(temporary, stateFile);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await fsp.rename(temporary, stateFile);
+        return;
+      } catch (error) {
+        if (attempt >= 4 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error;
+        await new Promise(resolve => setTimeout(resolve, 100 * (attempt + 1)));
+      }
+    }
   });
-  return writeQueue;
+  writeQueue = pending.catch(() => {});
+  return pending;
 }
 
 async function serverReady() {
