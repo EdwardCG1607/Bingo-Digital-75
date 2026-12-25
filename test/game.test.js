@@ -2,6 +2,45 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Game, newCard, patternsFor } = require('../server/game');
 
+test('el giro oculta la bola y el plazo para cantar comienza al revelarla', () => {
+  const game = new Game();
+  game.setConfig({ timeLimit: 7 });
+  game.start();
+  game.beginDraw(1000);
+  assert.deepEqual(game.publicState().spin, { startedAt: 1000, revealAt: 3000 });
+  assert.equal(game.publicState().current, null);
+  assert.equal(game.deadlineAt, null);
+  assert.throws(() => game.beginDraw(1100), /girando/);
+  assert.equal(game.revealDraw(2999), null);
+  const number = game.revealDraw(3000);
+  assert.equal(game.publicState().current, number);
+  assert.equal(game.deadlineAt, 10000);
+  assert.equal(game.revealDraw(3001), null);
+  assert.deepEqual(game.called, [number]);
+});
+
+test('pausar, reiniciar o cantar la bola anterior cancela el giro pendiente', () => {
+  const game = new Game();
+  const player = game.addPlayer('Luz', 1);
+  game.start();
+  game.beginDraw(1000);
+  game.pause();
+  assert.equal(game.revealDraw(5000), null);
+  game.resume();
+  game.draw();
+  game.beginDraw(6000);
+  assert.throws(() => game.claim(player.token, player.cards[0].id, { round: 1, drawIndex: 0 }), /bola cambió/);
+  game.claim(player.token, player.cards[0].id, { round: 1, drawIndex: 1 });
+  assert.equal(game.revealDraw(9000), null);
+  assert.equal(game.called.length, 1);
+  game.restart();
+  game.start();
+  game.beginDraw(10000);
+  game.restart();
+  assert.equal(game.revealDraw(13000), null);
+  assert.equal(game.called.length, 0);
+});
+
 test('genera cartones distintos con rangos BINGO y centro libre', () => {
   const used = new Set();
   const cards = Array.from({ length: 200 }, () => newCard(used));

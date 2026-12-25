@@ -38,19 +38,23 @@ function emitStates() {
   const hostState = game.hostState();
   presenceFingerprint = JSON.stringify(hostState.players.map((player) => [player.id, player.online]));
   io.to('hosts').emit('state', hostState);
-  for (const player of game.players.values()) {
-    for (const id of player.sockets) io.to(id).emit('state', game.playerState(player.token));
-  }
+  for (const token of game.players.keys()) emitPlayerState(token);
+}
+
+function emitPlayerState(token) {
+  const player = game.players.get(token);
+  const playerState = game.playerState(token);
+  for (const id of player.sockets) io.to(id).emit('state', playerState);
 }
 
 function reply(ack, payload) {
   if (typeof ack === 'function') ack(payload);
 }
 
-function run(socket, ack, fn) {
+function run(socket, ack, fn, broadcast = true) {
   try {
     const result = fn();
-    emitStates();
+    if (broadcast) emitStates();
     reply(ack, { ok: true, result });
   } catch (error) {
     reply(ack, { ok: false, error: error.message || 'Operación no válida.' });
@@ -67,7 +71,9 @@ function requirePlayer(socket) {
 }
 
 function resetAuto() {
-  nextAutoAt = game.status === 'running' && game.config.interval ? Date.now() + game.config.interval * 1000 : null;
+  const canDraw = game.status === 'running' && !game.spin && game.called.length < 75;
+  nextAutoAt = canDraw && game.config.interval
+    ? Math.max(Date.now() + game.config.interval * 1000, game.deadlineAt ?? 0) : null;
 }
 
 io.on('connection', (socket) => {
@@ -106,10 +112,13 @@ io.on('connection', (socket) => {
   });
 
   socket.on('player:mark', (payload, ack) => run(socket, ack, () => {
-    game.mark(requirePlayer(socket), payload?.cardId, payload?.index);
-  }));
+    const token = requirePlayer(socket);
+    game.mark(token, payload?.cardId, payload?.index);
+    emitPlayerState(token);
+  }, false));
   socket.on('player:claim', (payload, ack) => run(socket, ack, () => {
-    game.claim(requirePlayer(socket), payload?.cardId);
+    const observedDraw = payload?.drawIndex === undefined ? undefined : payload;
+    game.claim(requirePlayer(socket), payload?.cardId, observedDraw);
     nextAutoAt = null;
   }));
 
@@ -122,7 +131,7 @@ io.on('connection', (socket) => {
     requireHost(socket);
     switch (payload?.type) {
       case 'start': game.start(); break;
-      case 'draw': game.draw(); break;
+      case 'draw': game.beginDraw(); break;
       case 'pause': game.pause(); break;
       case 'resume': game.resume(); break;
       case 'finish': game.finish(); break;
@@ -163,15 +172,21 @@ io.on('connection', (socket) => {
 });
 
 setInterval(() => {
-  if (!nextAutoAt || game.status !== 'running' || Date.now() < nextAutoAt) return;
   try {
-    game.draw();
-    resetAuto();
-    emitStates();
-  } catch {
+    const now = Date.now();
+    if (game.revealDraw(now) !== null) {
+      resetAuto();
+      emitStates();
+    } else if (nextAutoAt && now >= nextAutoAt) {
+      game.beginDraw(now);
+      resetAuto();
+      emitStates();
+    }
+  } catch (error) {
     nextAutoAt = null;
+    console.error('No se pudo completar la extracción:', error.message);
   }
-}, 250);
+}, 50);
 
 setInterval(() => {
   const current = JSON.stringify(game.publicState().players.map((player) => [player.id, player.online]));

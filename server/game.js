@@ -1,6 +1,7 @@
 const { randomInt, randomBytes } = require('node:crypto');
 
 const LETTERS = 'BINGO';
+const SPIN_DURATION_MS = 2000;
 const LABELS = {
   horizontal: 'Línea horizontal', vertical: 'Línea vertical', diagonal: 'Diagonal',
   corners: 'Cuatro esquinas', x: 'Letra X', t: 'Letra T', l: 'Letra L',
@@ -30,7 +31,8 @@ function patternsFor(config) {
 }
 
 function cleanConfig(input = {}) {
-  const figure = LABELS[input.figure] ? input.figure : 'horizontal';
+  if (!input || typeof input !== 'object') throw new Error('Configuración no válida.');
+  const figure = Object.hasOwn(LABELS, input.figure) ? input.figure : 'horizontal';
   const custom = Array.isArray(input.custom) && input.custom.length === 25
     ? input.custom.map(Boolean) : Array(25).fill(false);
   if (figure === 'custom' && !custom.some(Boolean)) throw new Error('Dibuja al menos una casilla.');
@@ -83,6 +85,7 @@ class Game {
     this.remainingMs = null;
     this.claimWindowUntil = null;
     this.closedDrawIndex = null;
+    this.spin = null;
     this.round = 1;
   }
 
@@ -129,6 +132,7 @@ class Game {
     if (this.status !== 'running') throw new Error('Solo puedes pausar una partida en curso.');
     if (this.deadlineAt) this.remainingMs = Math.max(0, this.deadlineAt - Date.now());
     this.deadlineAt = null;
+    this.spin = null;
     this.status = 'paused';
   }
 
@@ -139,14 +143,31 @@ class Game {
     this.status = 'running';
   }
 
-  draw() {
+  checkDrawAllowed() {
     if (this.status !== 'running' && this.status !== 'tiebreak') throw new Error('Inicia o reanuda antes de sacar otra bola.');
     if (this.called.length === 75) throw new Error('Ya salieron los 75 números.');
+    if (this.status === 'tiebreak' && this.tiebreak.candidates.length === 1) throw new Error('Confirma el resultado del desempate.');
+    if (this.spin) throw new Error('La tómbola ya está girando.');
+  }
+
+  beginDraw(now = Date.now()) {
+    this.checkDrawAllowed();
+    this.spin = { startedAt: now, revealAt: now + SPIN_DURATION_MS };
+  }
+
+  revealDraw(now = Date.now()) {
+    if (!this.spin || now < this.spin.revealAt) return null;
+    this.spin = null;
+    return this.draw(now);
+  }
+
+  draw(now = Date.now()) {
+    this.checkDrawAllowed();
     const remaining = Array.from({ length: 75 }, (_, i) => i + 1).filter((n) => !this.called.includes(n));
     const number = remaining[randomInt(remaining.length)];
     this.called.push(number);
     this.closedDrawIndex = null;
-    this.deadlineAt = this.status === 'running' && this.config.timeLimit ? Date.now() + this.config.timeLimit * 1000 : null;
+    this.deadlineAt = this.status === 'running' && this.config.timeLimit ? now + this.config.timeLimit * 1000 : null;
     this.remainingMs = null;
     if (this.status === 'tiebreak') {
       const matching = this.tiebreak.candidates.filter((id) => {
@@ -170,14 +191,17 @@ class Game {
     if (!['running', 'paused', 'review'].includes(this.status)) throw new Error('No puedes marcar en este momento.');
     const card = this.getCard(token, cardId);
     if (this.status === 'review' && this.claims.some((item) => item.cardId === cardId && item.drawIndex === this.called.length)) throw new Error('El cartón reclamado queda congelado durante la revisión.');
-    const cell = Number(index);
+    const cell = index;
     if (!Number.isInteger(cell) || cell < 0 || cell > 24 || cell === 12) throw new Error('Casilla no válida.');
     if (card.marks.has(cell)) card.marks.delete(cell); else card.marks.add(cell);
   }
 
-  claim(token, cardId) {
+  claim(token, cardId, observedDraw) {
     const player = this.players.get(token);
     const card = this.getCard(token, cardId);
+    if (observedDraw && (observedDraw.round !== this.round || observedDraw.drawIndex !== this.called.length)) {
+      throw new Error('La bola cambió. Revisa la última bola e inténtalo de nuevo.');
+    }
     if (!this.called.length) throw new Error('Espera a que salga el primer número.');
     if (this.status !== 'running' && this.status !== 'review') throw new Error('No se aceptan cantos en este momento.');
     if (card.won && !this.config.multiWin) throw new Error('Este cartón ya ganó un premio.');
@@ -190,8 +214,9 @@ class Game {
     const claim = { id: randomBytes(8).toString('hex'), playerToken: token, playerName: player.name, cardId, drawIndex, number: this.called.at(-1), decision: null, at: Date.now() };
     this.claims.push(claim);
     if (this.status === 'running') {
+      this.spin = null;
       this.status = 'review';
-      this.claimWindowUntil = Date.now() + 5000;
+      this.claimWindowUntil = Math.min(claim.at + 5000, this.deadlineAt ?? Infinity);
     }
     return claim;
   }
@@ -222,13 +247,13 @@ class Game {
     if (current.some((item) => !item.decision)) throw new Error('Revisa todos los reclamos primero.');
     const winners = current.filter((item) => item.decision === 'confirmed');
     this.closedDrawIndex = this.called.length;
+    this.claimWindowUntil = null;
+    this.deadlineAt = null;
     if (winners.length > 1) {
       this.tiebreak = { candidates: winners.map((item) => item.id), lastNumber: null, pendingChoice: true };
       return;
     }
     if (winners.length === 1) this.award(winners);
-    this.claimWindowUntil = null;
-    this.deadlineAt = null;
     this.status = winners.length ? 'paused' : 'running';
   }
 
@@ -242,6 +267,7 @@ class Game {
   resolveTie(choice) {
     if (!this.tiebreak) throw new Error('No hay empate por resolver.');
     if (choice === 'split') {
+      this.spin = null;
       this.award(this.claims.filter((item) => this.tiebreak.candidates.includes(item.id)));
       this.tiebreak = null;
       this.status = 'paused';
@@ -257,12 +283,14 @@ class Game {
     if (this.status !== 'tiebreak' || this.tiebreak.candidates.length !== 1 || !this.tiebreak.lastNumber) throw new Error('Saca bolas hasta que quede un solo candidato.');
     const winner = this.claims.find((item) => item.id === this.tiebreak.candidates[0]);
     this.award([winner]);
+    this.closedDrawIndex = this.called.length;
     this.tiebreak = null;
     this.status = 'paused';
   }
 
   finish() {
-    if (this.status === 'waiting') throw new Error('Aún no inicia la partida.');
+    if (!['running', 'paused'].includes(this.status)) throw new Error('Solo puedes finalizar una partida en curso o en pausa.');
+    this.spin = null;
     this.status = 'finished';
     this.deadlineAt = null;
   }
@@ -280,12 +308,14 @@ class Game {
     this.remainingMs = null;
     this.claimWindowUntil = null;
     this.closedDrawIndex = null;
+    this.spin = null;
   }
 
   publicState() {
     return {
       status: this.status, round: this.round, config: this.config, current: this.called.at(-1) || null,
       lastFive: this.called.slice(-5).reverse(), calledCount: this.called.length,
+      spin: this.spin, serverNow: Date.now(), closedDrawIndex: this.closedDrawIndex,
       deadlineAt: this.deadlineAt, claimWindowUntil: this.claimWindowUntil,
       players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, cards: p.cards.length, online: this.isOnline(p) })),
       awards: this.awards,

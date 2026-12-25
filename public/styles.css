@@ -39,4 +39,30 @@
 .player-count{font-size:11px;text-align:right}
 .kick-btn{color:#ffc1b2;border-color:#8d554b;background:#3b2d2a;white-space:nowrap}
 .kick-btn:hover{background:#6b3b33}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.draw-machine{position:relative;width:min(100%,355px);aspect-ratio:1.48;isolation:isolate}
+.machine-base{position:absolute;z-index:3;inset:auto 5% 2% 5%;height:12%;border-radius:50% 50% 14px 14px;background:linear-gradient(180deg,#b2784c,#553222 45%,#261c19 95%);border:1px solid #d8a15d;box-shadow:0 14px 20px #0008,inset 0 3px 4px #ffd6a65e}
+.machine-stand{position:absolute;z-index:0;inset:38% 13% 10%;background:linear-gradient(90deg,#a17435,#f4cd81 40%,#825021);clip-path:polygon(6% 0,13% 0,8% 92%,93% 92%,87% 0,94% 0,100% 100%,0 100%)}
+.machine-axle{position:absolute;z-index:0;inset:39% 1% auto;height:7%;border-radius:20px;background:linear-gradient(#f4d795,#ad713a 48%,#5d351d);box-shadow:0 4px 10px #0007}
+.machine-cage{position:absolute;z-index:1;inset:2% 13% 16% 9%;overflow:hidden;border-radius:47% 46% 47% 47% / 49% 49% 50% 50%;border:3px solid #d9a85d;background:radial-gradient(ellipse at 63% 25%,#a9743645,#153d34 53%,#0c2321 85%);box-shadow:inset -10px -6px 20px #0009,0 10px 18px #0006}
+.machine-lattice{position:absolute;inset:0;background-image:repeating-linear-gradient(0deg,transparent 0 15px,#754c26 16px,#edc379 17px,#a47338 19px,transparent 20px 22px),repeating-linear-gradient(90deg,transparent 0 18px,#e9bb76a3 19px,#63401e80 21px,transparent 22px 32px);border-radius:inherit;box-shadow:inset 0 13px 15px #ffdc9228,inset 0 -12px 15px #0009;transform:skewY(-5deg) scale(1.16)}
+.machine-wheel{position:absolute;inset:1% auto 1% 1%;width:54%;border:5px ridge #e1b46e;border-radius:50%;background:radial-gradient(circle at center,#ffe2a4 0 5%,#8b572e 6% 9%,transparent 10%),repeating-conic-gradient(from 15deg,#efc681b5 0 2deg,transparent 3deg 40deg);box-shadow:inset 0 0 15px #f4ba6145,3px 0 12px #0005;transform:scaleX(.88)}
+.machine-crank{position:absolute;z-index:2;right:2%;top:40%;width:5%;height:24%;border-radius:12px;background:linear-gradient(90deg,#835023,#edbd73,#936330);transform-origin:50% 13%;transform:rotate(-30deg);box-shadow:2px 3px 6px #0005}
+.machine-crank::after{content:"";position:absolute;bottom:-3%;left:-36%;width:174%;height:28%;border-radius:12px;background:linear-gradient(#bb805b,#532e21);border:1px solid #e1ad73}
+.machine-balls{position:absolute;inset:8% 6%;transform-origin:55% 52%}
+.machine-balls i{position:absolute;left:calc(10% + var(--i) * 9%);bottom:9%;width:15%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 32% 26%,#fff6db,#e7aa65 55%,#95602f);box-shadow:2px 4px 7px #0007}
+.machine-balls i:nth-child(3n + 2){bottom:22%;background:radial-gradient(circle at 32% 26%,#f5eed7,#a7c8ac 56%,#4f7d66)}
+.machine-balls i:nth-child(3n){bottom:35%;background:radial-gradient(circle at 32% 26%,#fff3d9,#d38a69 56%,#813e33)}
+.is-spinning .machine-wheel{animation:machine-wheel .54s linear var(--spin-delay) infinite}
+.is-spinning .machine-lattice{animation:machine-lattice .38s linear var(--spin-delay) infinite}
+.is-spinning .machine-crank{animation:machine-crank .54s linear var(--spin-delay) infinite}
+.is-spinning .machine-balls{animation:machine-tumble .72s linear var(--spin-delay) infinite}
+.is-spinning .machine-balls i{animation:machine-rattle .46s ease-in-out calc(var(--spin-delay) - var(--i) * 61ms) infinite alternate}
+.player-spin{color:#f5cc8a;font-weight:900}
+@keyframes machine-wheel{from{transform:scaleX(.88) rotate(0)}to{transform:scaleX(.88) rotate(360deg)}}
+@keyframes machine-lattice{to{background-position:0 22px,0 0}}
+@keyframes machine-crank{from{transform:rotate(-30deg)}to{transform:rotate(330deg)}}
+@keyframes machine-tumble{to{transform:rotate(360deg)}}
+@keyframes machine-rattle{to{transform:translate(15%,-65%)}}
+@media(prefers-reduced-motion:reduce){.draw-machine *, .orbit,.ball.new{animation:none!important}}
 @media(max-width:430px){.player-line{align-items:flex-start;gap:7px}.player-actions{flex-direction:column;align-items:flex-end;gap:5px}.player-count{font-size:10px}}
