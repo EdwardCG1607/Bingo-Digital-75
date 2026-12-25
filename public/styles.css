@@ -59,6 +59,11 @@
 .is-spinning .machine-balls{animation:machine-tumble .72s linear var(--spin-delay) infinite}
 .is-spinning .machine-balls i{animation:machine-rattle .46s ease-in-out calc(var(--spin-delay) - var(--i) * 61ms) infinite alternate}
 .player-spin{color:#f5cc8a;font-weight:900}
+.sound-toggle{display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.sound-toggle[aria-pressed="true"]{background:#1c5944;border-color:#70c398;color:#ecfff2}
+.player-head-actions .sound-toggle{width:42px;height:42px;padding:0;font-size:18px}
+.player-head-actions .sound-text{display:none}
+@media(max-width:360px){.player-head-actions .sound-toggle{width:37px;height:37px}}
 @keyframes machine-wheel{from{transform:scaleX(.88) rotate(0)}to{transform:scaleX(.88) rotate(360deg)}}
 @keyframes machine-lattice{to{background-position:0 22px,0 0}}
 @keyframes machine-crank{from{transform:rotate(-30deg)}to{transform:rotate(330deg)}}

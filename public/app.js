@@ -25,11 +25,115 @@
   let revealKey = null;
   let revealedAt = 0;
   let toastTimer;
+  const soundFiles = { spin: 'tombola.wav', ball: 'bola.wav', win: 'bingo.wav' };
+  let soundContext;
+  let soundBuffers;
+  let activeSound;
+  let soundEnabled = false;
+  let soundLoading = false;
+  let soundState;
 
   const h = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
   const letter = (n) => 'BINGO'[Math.floor((n - 1) / 15)];
   const ball = (n) => n ? `${letter(n)}-${n}` : '—';
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+  function soundButtonLabel() {
+    if (soundLoading) return 'Cargando sonido';
+    return soundEnabled ? 'Silenciar sonido' : 'Activar sonido';
+  }
+
+  function soundButtonMarkup() {
+    return `<button class="icon-btn sound-toggle" type="button" data-sound
+      aria-pressed="${soundEnabled}" aria-label="${soundButtonLabel()}" title="${soundButtonLabel()}" ${soundLoading ? 'disabled' : ''}>
+      <span data-sound-icon aria-hidden="true">${soundEnabled ? '🔊' : '🔇'}</span><span class="sound-text">Sonido</span>
+    </button>`;
+  }
+
+  function updateSoundButton() {
+    const button = app.querySelector('[data-sound]');
+    if (!button) return;
+    button.disabled = soundLoading;
+    button.setAttribute('aria-pressed', String(soundEnabled));
+    button.setAttribute('aria-label', soundButtonLabel());
+    button.title = soundButtonLabel();
+    button.querySelector('[data-sound-icon]').textContent = soundEnabled ? '🔊' : '🔇';
+  }
+
+  function stopSound() {
+    if (!activeSound) return;
+    const { source } = activeSound;
+    activeSound = null;
+    source.stop();
+  }
+
+  function playSound(name, offset = 0) {
+    const buffer = soundBuffers?.[name];
+    if (!soundEnabled || document.hidden || soundContext.state !== 'running' || !buffer || offset >= buffer.duration) return;
+
+    stopSound();
+    const source = soundContext.createBufferSource();
+    source.buffer = buffer;
+    source.connect(soundContext.destination);
+    source.onended = () => {
+      source.disconnect();
+      if (activeSound?.source === source) activeSound = null;
+    };
+    source.start(0, offset);
+    activeSound = { source, name };
+  }
+
+  async function toggleSound() {
+    if (soundLoading) return;
+    if (soundEnabled) {
+      soundEnabled = false;
+      stopSound();
+      updateSoundButton();
+      return;
+    }
+
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) {
+      toast('Este navegador no admite los efectos de sonido.', true);
+      return;
+    }
+    soundLoading = true;
+    updateSoundButton();
+    try {
+      soundContext ??= new Audio();
+      await soundContext.resume();
+      soundBuffers ??= Object.fromEntries(await Promise.all(Object.entries(soundFiles).map(async ([name, file]) => {
+        const response = await fetch(`/audio/${file}`);
+        if (!response.ok) throw new Error(`No se pudo cargar ${file}.`);
+        return [name, await soundContext.decodeAudioData(await response.arrayBuffer())];
+      })));
+      soundEnabled = true;
+      if (state?.spin) {
+        playSound('spin', Math.max(0, Date.now() - serverOffset - state.spin.startedAt) / 1000);
+      }
+    } catch {
+      toast('No se pudo activar el sonido.', true);
+    } finally {
+      soundLoading = false;
+      updateSoundButton();
+    }
+  }
+
+  function syncGameSound(next) {
+    const previous = soundState;
+    soundState = next;
+    if (!previous || previous.round !== next.round) {
+      stopSound();
+      return;
+    }
+
+    if (!next.spin && activeSound?.name === 'spin') stopSound();
+    if (next.awards.length > previous.awards.length) playSound('win');
+    else if (next.calledCount > previous.calledCount) playSound('ball');
+    else if (next.spin && next.spin.startedAt !== previous.spin?.startedAt) {
+      playSound('spin', Math.max(0, Date.now() - serverOffset - next.spin.startedAt) / 1000);
+    }
+  }
 
   function toast(message, error = false) {
     toastEl.textContent = message;
@@ -94,16 +198,24 @@
     }
     render();
   });
-  socket.on('disconnect', () => { connected = false; render(); });
+  socket.on('disconnect', () => {
+    connected = false;
+    soundState = null;
+    stopSound();
+    render();
+  });
   socket.on('player:kicked', (payload) => {
     localStorage.removeItem('bingo-player-token');
     state = null;
     selectedCard = 0;
+    soundState = null;
+    stopSound();
     render();
     toast(payload?.message || 'El anfitrión te expulsó de la sala.', true);
   });
   socket.on('state', (next) => {
     if (Number.isFinite(next.serverNow)) serverOffset = Date.now() - next.serverNow;
+    syncGameSound(next);
     if (next.current && state?.round === next.round && state.calledCount !== next.calledCount) {
       revealKey = `${next.round}:${next.calledCount}`;
       revealedAt = performance.now();
@@ -120,6 +232,7 @@
     if (!isHost && socket.connected && state?.player && !document.hidden) socket.emit('player:heartbeat');
   }, 6000);
   document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopSound();
     if (isHost || !socket.connected || !state?.player) return;
     socket.emit(document.hidden ? 'player:inactive' : 'player:heartbeat');
   });
@@ -138,7 +251,7 @@
 
   function playerHeader() {
     const fullscreenLabel = document.fullscreenElement ? 'Salir de pantalla completa' : 'Pantalla completa';
-    return `<header class="mobile-head">${brand()}<div class="player-head-actions"><span class="connection ${connected ? '' : 'off'}">${connected ? '● Conectado' : '○ Sin conexión'}</span><button class="icon-btn mobile-fullscreen" type="button" data-fullscreen aria-label="${fullscreenLabel}" title="${fullscreenLabel}">⛶</button></div></header>`;
+    return `<header class="mobile-head">${brand()}<div class="player-head-actions"><span class="connection ${connected ? '' : 'off'}">${connected ? '● Conectado' : '○ Sin conexión'}</span>${soundButtonMarkup()}<button class="icon-btn mobile-fullscreen" type="button" data-fullscreen aria-label="${fullscreenLabel}" title="${fullscreenLabel}">⛶</button></div></header>`;
   }
 
   function rulesMarkup(config) {
@@ -294,7 +407,7 @@
       app.innerHTML = `<main class="shell"><div class="topbar">${brand()}</div><section class="panel waiting-box"><div class="big">◉</div><h2>${hostError ? 'Acceso de anfitrión denegado' : 'Conectando la tómbola'}</h2><p>Usa la URL privada que se muestra en la terminal del servidor.</p></section></main>`;
       return;
     }
-    app.innerHTML = `<main class="shell"><header class="topbar">${brand()}<div class="top-actions">${badge()}<span class="pill">${plural(state.players.length, 'jugador', 'jugadores')}</span><button class="icon-btn" data-fullscreen>⛶ Pantalla completa</button></div></header><div class="host-grid"><div><section class="panel stage"><div class="stage-top"><div class="stage-title">TÓMBOLA EN VIVO</div><span class="round-label">RONDA ${state.round} · ${state.calledCount}/75</span></div>${drawStageMarkup()}<div class="last-wrap"><div class="section-head"><span class="section-title">Últimos 5 números</span><span class="section-note">En orden de salida</span></div><div class="recent">${state.lastFive.length ? state.lastFive.map((x) => `<span class="recent-ball"><small>${letter(x)}</small>${x}</span>`).join('') : '<span class="empty-note">Aún no se ha sacado ninguna bola.</span>'}</div></div></section>${state.awards.length ? `<div class="awards" style="margin-top:15px">${state.awards.map((a) => `<span class="award-chip">★ ${h(a.playerName)} · ${h(a.prize)}</span>`).join('')}</div>` : ''}</div><aside class="sidebar"><div class="prize-banner"><div><div class="eyebrow">PREMIO ACTIVO</div><strong>${h(state.config.prize || 'La gloria del bingo')}</strong></div><small>${state.config.price ? `${h(state.config.price)} / cartón` : '¡Buena suerte!'}</small></div>${controlsMarkup()}${configMarkup()}<section class="panel side-panel"><div class="section-head"><h2 class="side-heading">Sala de jugadores</h2><span class="section-note">${state.players.filter((p) => p.online).length} en línea</span></div><div class="player-list">${state.players.length ? state.players.map((p) => `<div class="player-line"><span class="player-name"><span class="dot ${p.online ? 'on' : ''}"></span>${h(p.name)}</span><span class="player-actions"><span class="player-count">${plural(p.cards, 'cartón', 'cartones')} · ${p.online ? 'En línea' : 'Desconectado'}</span><button class="small-btn kick-btn" data-kick="${h(p.id)}" data-player-name="${h(p.name)}" aria-label="Expulsar a ${h(p.name)}">Expulsar</button></span></div>`).join('') : '<span class="empty-note">Comparte el QR para llenar la sala.</span>'}</div><div class="mini-divider"></div><div class="section-head"><span class="section-title">${access?.online ? 'Unirse desde cualquier lugar' : 'Unirse desde el móvil'}</span>${access?.online ? '<span class="pill live">EN INTERNET</span>' : ''}</div><div class="qr-row">${access?.qr ? `<div class="qr-box"><img src="${access.qr}" alt="Código QR para unirse"></div>` : '<div class="qr-box"></div>'}<div><a class="join-url" href="${h(access?.playerUrl || '#')}" target="_blank" rel="noopener noreferrer">${h(access?.playerUrl || 'Cargando enlace...')}</a><p class="minor">${access?.online ? 'Comparte este QR o enlace. Funciona también fuera de tu Wi-Fi.' : 'Misma red Wi-Fi o LAN. Escanea el QR o abre esta dirección.'}</p></div></div>${!access?.online && access?.addresses?.length > 1 ? `<div class="field-group"><label class="label" for="address">Dirección de red</label><select id="address" class="field" data-address>${access.addresses.map((a) => `<option ${a === access.address ? 'selected' : ''}>${h(a)}</option>`).join('')}</select></div>` : ''}</section></aside></div><div class="below">${reviewMarkup()}${state.status === 'review' ? '' : historyMarkup()}</div></main>`;
+    app.innerHTML = `<main class="shell"><header class="topbar">${brand()}<div class="top-actions">${badge()}<span class="pill">${plural(state.players.length, 'jugador', 'jugadores')}</span>${soundButtonMarkup()}<button class="icon-btn" data-fullscreen>⛶ Pantalla completa</button></div></header><div class="host-grid"><div><section class="panel stage"><div class="stage-top"><div class="stage-title">TÓMBOLA EN VIVO</div><span class="round-label">RONDA ${state.round} · ${state.calledCount}/75</span></div>${drawStageMarkup()}<div class="last-wrap"><div class="section-head"><span class="section-title">Últimos 5 números</span><span class="section-note">En orden de salida</span></div><div class="recent">${state.lastFive.length ? state.lastFive.map((x) => `<span class="recent-ball"><small>${letter(x)}</small>${x}</span>`).join('') : '<span class="empty-note">Aún no se ha sacado ninguna bola.</span>'}</div></div></section>${state.awards.length ? `<div class="awards" style="margin-top:15px">${state.awards.map((a) => `<span class="award-chip">★ ${h(a.playerName)} · ${h(a.prize)}</span>`).join('')}</div>` : ''}</div><aside class="sidebar"><div class="prize-banner"><div><div class="eyebrow">PREMIO ACTIVO</div><strong>${h(state.config.prize || 'La gloria del bingo')}</strong></div><small>${state.config.price ? `${h(state.config.price)} / cartón` : '¡Buena suerte!'}</small></div>${controlsMarkup()}${configMarkup()}<section class="panel side-panel"><div class="section-head"><h2 class="side-heading">Sala de jugadores</h2><span class="section-note">${state.players.filter((p) => p.online).length} en línea</span></div><div class="player-list">${state.players.length ? state.players.map((p) => `<div class="player-line"><span class="player-name"><span class="dot ${p.online ? 'on' : ''}"></span>${h(p.name)}</span><span class="player-actions"><span class="player-count">${plural(p.cards, 'cartón', 'cartones')} · ${p.online ? 'En línea' : 'Desconectado'}</span><button class="small-btn kick-btn" data-kick="${h(p.id)}" data-player-name="${h(p.name)}" aria-label="Expulsar a ${h(p.name)}">Expulsar</button></span></div>`).join('') : '<span class="empty-note">Comparte el QR para llenar la sala.</span>'}</div><div class="mini-divider"></div><div class="section-head"><span class="section-title">${access?.online ? 'Unirse desde cualquier lugar' : 'Unirse desde el móvil'}</span>${access?.online ? '<span class="pill live">EN INTERNET</span>' : ''}</div><div class="qr-row">${access?.qr ? `<div class="qr-box"><img src="${access.qr}" alt="Código QR para unirse"></div>` : '<div class="qr-box"></div>'}<div><a class="join-url" href="${h(access?.playerUrl || '#')}" target="_blank" rel="noopener noreferrer">${h(access?.playerUrl || 'Cargando enlace...')}</a><p class="minor">${access?.online ? 'Comparte este QR o enlace. Funciona también fuera de tu Wi-Fi.' : 'Misma red Wi-Fi o LAN. Escanea el QR o abre esta dirección.'}</p></div></div>${!access?.online && access?.addresses?.length > 1 ? `<div class="field-group"><label class="label" for="address">Dirección de red</label><select id="address" class="field" data-address>${access.addresses.map((a) => `<option ${a === access.address ? 'selected' : ''}>${h(a)}</option>`).join('')}</select></div>` : ''}</section></aside></div><div class="below">${reviewMarkup()}${state.status === 'review' ? '' : historyMarkup()}</div></main>`;
     tick();
   }
 
@@ -378,7 +491,9 @@
   app.addEventListener('click', async (event) => {
     const target = event.target.closest('button');
     if (!target) return;
-    if (target.hasAttribute('data-fullscreen')) {
+    if (target.hasAttribute('data-sound')) {
+      await toggleSound();
+    } else if (target.hasAttribute('data-fullscreen')) {
       try {
         if (document.fullscreenElement) await document.exitFullscreen();
         else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
