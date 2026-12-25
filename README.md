@@ -12,6 +12,7 @@ Bingo/
 ├─ public/
 │  ├─ index.html     Entrada de ambas vistas
 │  ├─ app.js         Interfaz anfitrión y jugador
+│  ├─ voice.js       Locución de las 75 bolas en español
 │  └─ styles.css     Diseño responsivo y animaciones
 ├─ test/
 │  └─ game.test.js   Pruebas de reglas
@@ -58,6 +59,7 @@ Mantén la computadora encendida y ambas terminales abiertas. Al detener `npm ru
 - Las bolas salen aleatoriamente sin repetirse. Durante la partida aparece la actual y las últimas cinco. El tablero completo aparece al verificar o finalizar.
 - La tómbola gira dos segundos antes de revelar cada bola a todos. El tiempo para cantar empieza cuando aparece el número y la extracción automática respeta ese plazo. Si el anfitrión pausa, reinicia o recibe un bingo durante el giro, el giro se cancela sin gastar una bola.
 - Pulsa el altavoz para activar los efectos de giro, caída de la bola y celebración del bingo. Cada pantalla controla su sonido. Cuando abras o recargues la página, toca el botón para habilitarlo.
+- Pulsa **Voz** para oír la letra y el número de cada bola al salir, por ejemplo «Be, doce». Al activarla oirás la bola actual o una confirmación si aún no hay bola visible. **Repetir** lee la última bola solo en tu dispositivo, incluso con la voz automática apagada. No modifica el sorteo ni el tiempo para cantar. La voz y los efectos se activan por separado al abrir o recargar la página. Para jugar sin Internet, comprueba que el dispositivo tenga una voz en español instalada. En una misma habitación puedes activar la voz solo en la pantalla del anfitrión para evitar ecos.
 - Al cantar bingo se pausa la tómbola. Durante cinco segundos se aceptan otros cantos de la misma bola. El anfitrión ve cada cartón, las marcas válidas en verde, las marcas de números no extraídos en rojo y si la figura se completó. Su decisión es final.
 - **Rechazar** descarta ese reclamo; **Descalificar** impide que ese cartón vuelva a cantar en la ronda. Con varios reclamos confirmados, el anfitrión puede dividir el premio o sacar bolas de desempate. En un desempate siguen los cartones que contengan la bola extraída; si ninguno la contiene, siguen todos. Cuando queda uno, el anfitrión confirma.
 - Después de otorgar un premio, la ronda queda pausada. Puede reanudarse para otro premio. La opción “un mismo cartón puede ganar varios premios” controla si ese cartón puede volver a cantar.

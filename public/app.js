@@ -32,6 +32,11 @@
   let soundEnabled = false;
   let soundLoading = false;
   let soundState;
+  let voiceEnabled = false;
+  const voice = new BingoVoice(window, message => {
+    setVoiceEnabled(false);
+    toast(message, true);
+  });
 
   const h = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
   const letter = (n) => 'BINGO'[Math.floor((n - 1) / 15)];
@@ -40,13 +45,39 @@
 
   function soundButtonLabel() {
     if (soundLoading) return 'Cargando sonido';
-    return soundEnabled ? 'Silenciar sonido' : 'Activar sonido';
+    return soundEnabled ? 'Silenciar efectos de sonido' : 'Activar efectos de sonido';
+  }
+
+  function voiceLabel() {
+    return voiceEnabled ? 'Desactivar voz de las bolas' : 'Activar voz de las bolas';
+  }
+
+  function setVoiceEnabled(enabled) {
+    voiceEnabled = enabled;
+    const button = app.querySelector('[data-voice]');
+    if (button) {
+      button.setAttribute('aria-pressed', String(enabled));
+      button.setAttribute('aria-label', voiceLabel());
+      button.title = voiceLabel();
+    }
+    if (!enabled) voice.stop();
+    else voice.speak(state?.spin ? null : state?.current);
+  }
+
+  function repeatButton() {
+    return `<button class="repeat-ball" type="button" data-repeat aria-label="Volver a escuchar ${ball(state.current)}"><span aria-hidden="true">↻</span> Repetir</button>`;
   }
 
   function soundButtonMarkup() {
     return `<button class="icon-btn sound-toggle" type="button" data-sound
       aria-pressed="${soundEnabled}" aria-label="${soundButtonLabel()}" title="${soundButtonLabel()}" ${soundLoading ? 'disabled' : ''}>
       <span data-sound-icon aria-hidden="true">${soundEnabled ? '🔊' : '🔇'}</span><span class="sound-text">Sonido</span>
+    </button>
+    <button class="icon-btn voice-toggle" data-voice type="button" aria-pressed="${voiceEnabled}" aria-label="${voiceLabel()}" title="${voiceLabel()}">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.2" aria-hidden="true">
+        <path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>
+        <path class="voice-off" d="M3 3l18 18"/>
+      </svg>Voz
     </button>`;
   }
 
@@ -65,6 +96,11 @@
     const { source } = activeSound;
     activeSound = null;
     source.stop();
+  }
+
+  function stopAudio() {
+    stopSound();
+    voice.stop();
   }
 
   function playSound(name, offset = 0) {
@@ -123,16 +159,20 @@
     const previous = soundState;
     soundState = next;
     if (!previous || previous.round !== next.round) {
-      stopSound();
+      stopAudio();
       return;
     }
 
     if (!next.spin && activeSound?.name === 'spin') stopSound();
-    if (next.awards.length > previous.awards.length) playSound('win');
-    else if (next.calledCount > previous.calledCount) playSound('ball');
-    else if (next.spin && next.spin.startedAt !== previous.spin?.startedAt) {
+    if (next.awards.length > previous.awards.length) {
+      voice.stop();
+      playSound('win');
+    } else if (next.calledCount > previous.calledCount) {
+      playSound('ball');
+      if (voiceEnabled && !document.hidden) voice.speak(next.current);
+    } else if (next.spin && next.spin.startedAt !== previous.spin?.startedAt) {
       playSound('spin', Math.max(0, Date.now() - serverOffset - next.spin.startedAt) / 1000);
-    }
+    } else if (next.status === 'finished' && previous.status !== next.status) stopAudio();
   }
 
   function toast(message, error = false) {
@@ -201,7 +241,7 @@
   socket.on('disconnect', () => {
     connected = false;
     soundState = null;
-    stopSound();
+    stopAudio();
     render();
   });
   socket.on('player:kicked', (payload) => {
@@ -209,7 +249,7 @@
     state = null;
     selectedCard = 0;
     soundState = null;
-    stopSound();
+    stopAudio();
     render();
     toast(payload?.message || 'El anfitrión te expulsó de la sala.', true);
   });
@@ -232,7 +272,7 @@
     if (!isHost && socket.connected && state?.player && !document.hidden) socket.emit('player:heartbeat');
   }, 6000);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stopSound();
+    if (document.hidden) stopAudio();
     if (isHost || !socket.connected || !state?.player) return;
     socket.emit(document.hidden ? 'player:inactive' : 'player:heartbeat');
   });
@@ -246,12 +286,14 @@
   }
 
   function brand() {
-    return `<div class="brand"><div class="brand-mark">B</div><div><div class="brand-title">BINGO<span style="color:#e8b971">75</span></div><div class="brand-sub">La suerte nos reúne</div></div></div>`;
+    const subtitle = isHost ? '<div class="brand-sub">La suerte nos reúne</div>'
+      : `<span class="connection ${connected ? '' : 'off'}">${connected ? '● Conectado' : '○ Sin conexión'}</span>`;
+    return `<div class="brand"><div class="brand-mark">B</div><div><div class="brand-title">BINGO<span style="color:#e8b971">75</span></div>${subtitle}</div></div>`;
   }
 
   function playerHeader() {
     const fullscreenLabel = document.fullscreenElement ? 'Salir de pantalla completa' : 'Pantalla completa';
-    return `<header class="mobile-head">${brand()}<div class="player-head-actions"><span class="connection ${connected ? '' : 'off'}">${connected ? '● Conectado' : '○ Sin conexión'}</span>${soundButtonMarkup()}<button class="icon-btn mobile-fullscreen" type="button" data-fullscreen aria-label="${fullscreenLabel}" title="${fullscreenLabel}">⛶</button></div></header>`;
+    return `<header class="mobile-head">${brand()}<div class="player-head-actions">${soundButtonMarkup()}<button class="icon-btn mobile-fullscreen" type="button" data-fullscreen aria-label="${fullscreenLabel}" title="${fullscreenLabel}">⛶</button></div></header>`;
   }
 
   function rulesMarkup(config) {
@@ -278,7 +320,7 @@
     const limit = config?.timeLimit
       ? `Tienes ${config.timeLimit} segundos desde la última bola para cantar.`
       : 'No hay límite de tiempo para cantar.';
-    return `<details id="player-rules" class="panel rules-panel" ${rulesOpen ? 'open' : ''}><summary><span>📖 Reglas rápidas</span><span class="rules-hint">${rulesOpen ? 'Ocultar ▴' : 'Toca para ver ▾'}</span></summary><div class="rules-content">${goal}${custom}<ol><li>Escucha la bola y <strong>toca el número</strong> en tu cartón. Las marcas son manuales.</li><li>La estrella ★ del centro es <strong>libre</strong>: ya cuenta para la figura.</li><li>Cuando completes la figura con números que hayan salido, pulsa <strong>¡BINGO!</strong> ${limit}</li><li>El anfitrión revisa tu cartón y confirma el premio. Si tienes varios cartones, cambia de pestaña para ver cada uno.</li></ol></div></details>`;
+    return `<details id="player-rules" class="panel rules-panel" ${rulesOpen ? 'open' : ''}><summary><span>📖 Reglas rápidas</span><span class="rules-hint">${rulesOpen ? 'Ocultar ▴' : 'Toca para ver ▾'}</span></summary><div class="rules-content">${goal}${custom}<ol><li>Activa <strong>Voz</strong> para escuchar cada bola. Pulsa <strong>Repetir</strong> si se te pasó. Toca el número en tu cartón para marcarlo a mano.</li><li>La estrella ★ del centro es <strong>libre</strong>: ya cuenta para la figura.</li><li>Cuando completes la figura con números que hayan salido, pulsa <strong>¡BINGO!</strong> ${limit}</li><li>El anfitrión revisa tu cartón y confirma el premio. Si tienes varios cartones, cambia de pestaña para ver cada uno.</li></ol></div></details>`;
   }
 
   function markerIcon(style) {
@@ -385,7 +427,7 @@
     return `<div class="ball-zone ${spinning || !number ? 'machine-zone' : ''}">
       <div class="orbit" aria-hidden="true"></div>
       ${spinning || !number ? drumMarkup() : `<div class="ball ${reveal ? 'new' : ''}" style="animation-delay:-${elapsed}ms"><span class="letter">${letter(number)}</span><span class="number">${number}</span></div>`}
-      <div class="draw-caption">${h(caption)}</div>
+      <div class="draw-caption">${h(caption)} ${number && !spinning ? repeatButton() : ''}</div>
     </div>`;
   }
 
@@ -424,7 +466,7 @@
     const canClaim = ['running', 'review'].includes(state.status) && state.calledCount > 0
       && state.closedDrawIndex !== state.calledCount && !claimedThisBall && !card.disqualified
       && (!card.won || state.config.multiWin);
-    app.innerHTML = `<main class="player-shell">${playerHeader()}<section class="panel player-status"><div class="section-head"><span class="eyebrow">HOLA, ${h(player.name.toUpperCase())}</span>${badge()}</div><h1>${h(FIGURES[state.config.figure])}</h1><p>${state.config.prize ? `Premio: ${h(state.config.prize)} · ` : ''}${state.config.price ? `${h(state.config.price)} por cartón · ` : ''}${state.config.timeLimit ? `${state.config.timeLimit} s para cantar` : 'Sin límite para cantar'}${state.deadlineAt ? ' · <strong data-deadline="draw"></strong>' : ''}</p><div class="number-strip"><div class="number-now"><div class="number-mini ${state.current ? '' : 'empty'}">${state.current ? ball(state.current) : '?'}</div><span class="minor">${state.spin ? '<span class="player-spin">Girando…</span>' : 'ÚLTIMA<br>BOLA'}</span></div><div class="last-inline">${state.lastFive.slice(1).map((n) => `<span>${ball(n)}</span>`).join('')}</div></div></section>${rulesMarkup(state.config)}${state.status === 'waiting' ? `<section class="panel waiting-box" style="margin-bottom:14px"><div class="big">⌛</div><h2>Esperando al anfitrión</h2><p>Ya tienes ${plural(player.cards.length, 'cartón', 'cartones')}. La partida comenzará en esta pantalla.</p></section>` : ''}<section class="panel card-section"><div class="section-head"><h2 class="side-heading">Mis cartones</h2><span class="section-note">${selectedCard + 1} / ${player.cards.length}</span></div><div class="tabbar">${player.cards.map((c, i) => `<button class="tab ${i === selectedCard ? 'active' : ''}" data-tab="${i}">Cartón ${i + 1}${c.won ? ' ★' : ''}</button>`).join('')}</div>${markerPicker()}${cardMarkup(card, { player: true, clickable: canMark && connected })}<button class="gold-btn bingo-action" data-bingo="${h(card.id)}" ${canClaim && connected ? 'data-claim-ready' : 'disabled'}>✦ ¡BINGO! ✦</button><p class="helper">${state.status === 'review' ? 'La tómbola está pausada para verificar los cantos.' : 'Toca cada número para marcarlo manualmente. La estrella central es libre.'}</p>${claim ? `<p class="helper">Tu último canto: <strong>${h({ confirmed: 'confirmado', rejected: 'rechazado', disqualified: 'descalificado' }[claim.decision] || 'en revisión')}</strong></p>` : ''}</section>${state.awards.length ? `<div class="awards player-awards">${state.awards.map((a) => `<span class="award-chip">★ ${h(a.playerName)} · ${h(a.prize)}</span>`).join('')}</div>` : ''}${state.history ? `<div style="margin-top:15px">${historyMarkup()}</div>` : ''}</main>`;
+    app.innerHTML = `<main class="player-shell">${playerHeader()}<section class="panel player-status"><div class="section-head"><span class="eyebrow">HOLA, ${h(player.name.toUpperCase())}</span>${badge()}</div><h1>${h(FIGURES[state.config.figure])}</h1><p>${state.config.prize ? `Premio: ${h(state.config.prize)} · ` : ''}${state.config.price ? `${h(state.config.price)} por cartón · ` : ''}${state.config.timeLimit ? `${state.config.timeLimit} s para cantar` : 'Sin límite para cantar'}${state.deadlineAt ? ' · <strong data-deadline="draw"></strong>' : ''}</p><div class="number-strip"><div class="number-now"><div class="number-mini ${state.current ? '' : 'empty'}">${state.current ? ball(state.current) : '?'}</div><span class="minor">${state.spin ? '<span class="player-spin">Girando…</span>' : state.current ? repeatButton() : 'ÚLTIMA<br>BOLA'}</span></div><div class="last-inline">${state.lastFive.slice(1).map((n) => `<span>${ball(n)}</span>`).join('')}</div></div></section>${rulesMarkup(state.config)}${state.status === 'waiting' ? `<section class="panel waiting-box" style="margin-bottom:14px"><div class="big">⌛</div><h2>Esperando al anfitrión</h2><p>Ya tienes ${plural(player.cards.length, 'cartón', 'cartones')}. La partida comenzará en esta pantalla.</p></section>` : ''}<section class="panel card-section"><div class="section-head"><h2 class="side-heading">Mis cartones</h2><span class="section-note">${selectedCard + 1} / ${player.cards.length}</span></div><div class="tabbar">${player.cards.map((c, i) => `<button class="tab ${i === selectedCard ? 'active' : ''}" data-tab="${i}">Cartón ${i + 1}${c.won ? ' ★' : ''}</button>`).join('')}</div>${markerPicker()}${cardMarkup(card, { player: true, clickable: canMark && connected })}<button class="gold-btn bingo-action" data-bingo="${h(card.id)}" ${canClaim && connected ? 'data-claim-ready' : 'disabled'}>✦ ¡BINGO! ✦</button><p class="helper">${state.status === 'review' ? 'La tómbola está pausada para verificar los cantos.' : 'Toca cada número para marcarlo manualmente. La estrella central es libre.'}</p>${claim ? `<p class="helper">Tu último canto: <strong>${h({ confirmed: 'confirmado', rejected: 'rechazado', disqualified: 'descalificado' }[claim.decision] || 'en revisión')}</strong></p>` : ''}</section>${state.awards.length ? `<div class="awards player-awards">${state.awards.map((a) => `<span class="award-chip">★ ${h(a.playerName)} · ${h(a.prize)}</span>`).join('')}</div>` : ''}${state.history ? `<div style="margin-top:15px">${historyMarkup()}</div>` : ''}</main>`;
     tick();
   }
 
@@ -493,6 +535,10 @@
     if (!target) return;
     if (target.hasAttribute('data-sound')) {
       await toggleSound();
+    } else if (target.hasAttribute('data-voice')) {
+      setVoiceEnabled(!voiceEnabled);
+    } else if (target.hasAttribute('data-repeat')) {
+      if (state?.current && !state.spin) voice.speak(state.current);
     } else if (target.hasAttribute('data-fullscreen')) {
       try {
         if (document.fullscreenElement) await document.exitFullscreen();

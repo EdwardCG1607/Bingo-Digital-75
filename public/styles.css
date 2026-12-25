@@ -59,8 +59,20 @@
 .is-spinning .machine-balls{animation:machine-tumble .72s linear var(--spin-delay) infinite}
 .is-spinning .machine-balls i{animation:machine-rattle .46s ease-in-out calc(var(--spin-delay) - var(--i) * 61ms) infinite alternate}
 .player-spin{color:#f5cc8a;font-weight:900}
-.sound-toggle{display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
-.sound-toggle[aria-pressed="true"]{background:#1c5944;border-color:#70c398;color:#ecfff2}
+.sound-toggle,.voice-toggle{display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.sound-toggle[aria-pressed="true"],.voice-toggle[aria-pressed="true"]{background:#1c5944;border-color:#70c398;color:#ecfff2}
+.voice-toggle[aria-pressed="true"] .voice-off{display:none}
+.voice-toggle[aria-pressed="false"] svg{color:#9fbab5}
+.player-head-actions .voice-toggle{height:42px;padding:0 10px;font-size:14px}
+.top-actions{flex-wrap:wrap;justify-content:flex-end}
+.repeat-ball{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;min-height:36px;background:#11342c;border:1px solid #639280;border-radius:12px;font-size:12px;font-weight:800;color:#eddbac;vertical-align:middle}
+.repeat-ball span{font-size:17px;line-height:1}
+.repeat-ball:hover{background:#23564a}
+.draw-caption .repeat-ball{margin-left:7px}
+.number-now{flex-shrink:0}
+.number-mini{font-size:18px;white-space:nowrap}
+@media(max-width:450px){.draw-caption .repeat-ball{display:flex;margin:6px auto 0}.number-now{gap:6px}.number-now .repeat-ball{flex-direction:column;gap:0;padding:4px 6px;font-size:11px}.player-head-actions{gap:5px}.mobile-head .brand{gap:8px}}
+@media(max-width:360px){.mobile-head{gap:4px}.mobile-head .brand-title{font-size:16px}.player-head-actions .voice-toggle{height:37px;gap:4px;padding:0 7px;font-size:13px}}
 .player-head-actions .sound-toggle{width:42px;height:42px;padding:0;font-size:18px}
 .player-head-actions .sound-text{display:none}
 @media(max-width:360px){.player-head-actions .sound-toggle{width:37px;height:37px}}
