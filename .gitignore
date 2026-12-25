@@ -1,0 +1,12 @@
+node_modules/
+.env
+*.log
+.playwright-cli/
+host-preview.png
+host-top.png
+player-mobile.png
+player-mobile-final.png
+review-modal.png
+review-modal-final.png
+.tools/
+public/online.json

@@ -1,0 +1,20 @@
+{
+  "name": "bingo-lan-75",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bingo de 75 números para una red local",
+  "scripts": {
+    "start": "node server/index.js",
+    "online": "node scripts/online.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
